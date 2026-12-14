@@ -31,6 +31,17 @@ final class TrayViewModelTests: XCTestCase {
     XCTAssertTrue(vm.isConnected)
   }
 
+  func testConfigPathTracksStateAndClearsOnDisconnect() {
+    let vm = TrayViewModel()
+    XCTAssertEqual(vm.configPath, "")
+
+    vm.update(state: makeState(configPath: "/Users/me/.config/avella/config.yaml"))
+    XCTAssertEqual(vm.configPath, "/Users/me/.config/avella/config.yaml")
+
+    vm.setDisconnected()
+    XCTAssertEqual(vm.configPath, "")
+  }
+
   func testUpdateWithDryRunOff() {
     let vm = TrayViewModel()
     vm.update(state: makeState(dryRun: false))

@@ -94,7 +94,14 @@ actor SocketClient {
     backoff.current
   }
 
-  static func defaultSocketPath() -> String {
+  /// `$AVELLA_SOCKET` if set, otherwise `~/.cache/avella/avella.sock`.
+  /// Must match the daemon's default and override (ui/socket.go).
+  static func defaultSocketPath(
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> String {
+    if let override = environment["AVELLA_SOCKET"], !override.isEmpty {
+      return (override as NSString).expandingTildeInPath
+    }
     let home = FileManager.default.homeDirectoryForCurrentUser
     return home.appendingPathComponent(".cache/avella/avella.sock").path
   }

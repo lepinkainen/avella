@@ -152,7 +152,6 @@ enum ServerMessage: Decodable, Sendable {
 /// Commands the tray can send to the daemon.
 enum DaemonCommand: String, Sendable {
   case toggleDryRun = "toggle_dry_run"
-  case openConfig = "open_config"
   case quit
 }
 

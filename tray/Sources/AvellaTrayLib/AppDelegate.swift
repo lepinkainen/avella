@@ -29,7 +29,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         mgr.setEnabled(!mgr.isEnabled)
 
       case .openConfig:
-        Task { await self.socketClient.send(.openConfig) }
+        // The tray is the GUI process, so it opens the file itself rather
+        // than asking the daemon to shell out to open(1).
+        let path = viewModel.configPath
+        guard !path.isEmpty else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
 
       case .quit:
         let client = socketClient!

@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -26,8 +25,7 @@ func startTestServer(t *testing.T) (*SocketUI, string, context.CancelFunc) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sockPath := filepath.Join(dir, "test.sock")
 
-	u := NewSocket()
-	u.sockPath = sockPath
+	u := NewSocket(sockPath)
 	u.st = state{
 		Status:     "Idle",
 		Processed:  0,
@@ -412,46 +410,6 @@ func TestRemoveStaleSocketCanceledContextKeepsActiveSocket(t *testing.T) {
 	}
 }
 
-func TestOpenConfigDoesNotLeakGoroutines(t *testing.T) {
-	// exec.CommandContext spawns a watcher goroutine that only exits once the
-	// process is reaped or the context ends. Start without Wait therefore leaks
-	// one per click for as long as the daemon lives.
-	if runtime.GOOS != "darwin" {
-		t.Skip("open(1) is macOS-only")
-	}
-
-	u := NewSocket()
-	// A path open(1) rejects immediately: it exits non-zero without opening a
-	// window, so the test has no visible side effect.
-	u.SetConfigPath(filepath.Join(t.TempDir(), "does-not-exist.yaml"))
-
-	settle(t, runtime.NumGoroutine())
-	baseline := runtime.NumGoroutine()
-
-	const clicks = 5
-	for range clicks {
-		u.handleCommand(t.Context(), "open_config")
-	}
-
-	settle(t, baseline)
-	if leaked := runtime.NumGoroutine() - baseline; leaked >= clicks {
-		t.Fatalf("leaked %d goroutines after %d open_config commands", leaked, clicks)
-	}
-}
-
-// settle waits for the goroutine count to fall back to want, giving spawned
-// work a chance to finish before the caller samples it.
-func settle(t *testing.T, want int) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if runtime.NumGoroutine() <= want {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 func TestDuplicateDaemonBlockedByActiveSocket(t *testing.T) {
 	// Start first server — this creates an active listener.
 	_, sockPath, cancel1 := startTestServer(t)
@@ -464,5 +422,38 @@ func TestDuplicateDaemonBlockedByActiveSocket(t *testing.T) {
 	}
 	if !errors.Is(err, errDaemonRunning) {
 		t.Errorf("expected errDaemonRunning, got: %v", err)
+	}
+}
+
+func TestResolveSocketPathDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	got, err := NewSocket("").resolveSocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Must match SocketClient.defaultSocketPath() in the Swift tray.
+	want := filepath.Join(home, ".cache", "avella", "avella.sock")
+	if got != want {
+		t.Errorf("resolveSocketPath() = %q, want %q", got, want)
+	}
+	if info, statErr := os.Stat(filepath.Dir(got)); statErr != nil || !info.IsDir() {
+		t.Errorf("socket dir not created: %v", statErr)
+	}
+}
+
+func TestResolveSocketPathOverride(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "nested", "custom.sock")
+
+	got, err := NewSocket(want).resolveSocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("resolveSocketPath() = %q, want %q", got, want)
+	}
+	if _, statErr := os.Stat(filepath.Dir(got)); statErr != nil {
+		t.Errorf("socket dir not created: %v", statErr)
 	}
 }

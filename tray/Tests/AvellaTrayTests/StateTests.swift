@@ -225,7 +225,6 @@ final class StateTests: XCTestCase {
   func testEncodeAllClientCommands() throws {
     let expectations: [(DaemonCommand, String)] = [
       (.toggleDryRun, "toggle_dry_run"),
-      (.openConfig, "open_config"),
       (.quit, "quit"),
     ]
     for (command, expected) in expectations {

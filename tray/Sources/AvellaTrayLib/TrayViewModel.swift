@@ -39,6 +39,8 @@ public final class TrayViewModel {
   var recentFiles = [RecentFile]()
   var rules = [RuleInfo]()
   var version = ""
+  /// Absolute path of the daemon's config file; empty until the first state.
+  var configPath = ""
 
   /// Whether the app is registered to launch at login. Reflects the
   /// authoritative `SMAppService` status, re-read after every toggle.
@@ -85,6 +87,7 @@ public final class TrayViewModel {
     recentFiles = state.recentFiles
     rules = state.rules
     version = state.version
+    configPath = state.configPath
   }
 
   func setDisconnected() {
@@ -94,6 +97,7 @@ public final class TrayViewModel {
     dryRun = false
     recentFiles = []
     rules = []
+    configPath = ""
   }
 
   func setProtocolMismatch(daemon: Int, tray: Int) {

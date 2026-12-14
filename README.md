@@ -81,6 +81,8 @@ avella -v                  # verbose logging
 avella --log-file ~/Library/Logs/avella/avella.log   # log to a rotating file instead of stderr
 ```
 
+The daemon and the menu bar app talk over a Unix socket at `~/.cache/avella/avella.sock`. Set `AVELLA_SOCKET` (or pass `--socket` to the daemon) to use a different path; the menu bar app honors the same variable when launched from a shell, e.g. for testing against a dev daemon.
+
 ## Installation
 
 This is a personal project — there's no package or installer. Fork the repo and build it yourself. `task install` builds everything, installs the binary and menu bar app, and renders [`xyz.endymion.avella.plist.template`](xyz.endymion.avella.plist.template) into `~/Library/LaunchAgents/` with your home directory baked in (launchd does not expand `~`). The daemon logs to `~/Library/Logs/avella/avella.log` (size-rotated, 10 MB × 3); anything launchd catches before logging starts goes to `launchd.log` in the same directory. The menu bar app manages its own autostart via its Settings window's Launch at Login toggle — no launchd agent needed for it.

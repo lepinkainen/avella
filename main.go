@@ -31,6 +31,7 @@ var Version = "dev"
 type CLI struct {
 	Config  string `short:"c" help:"Path to config file." default:"" env:"AVELLA_CONFIG"`
 	LogFile string `help:"Write logs to this file (size-rotated) instead of stderr." name:"log-file" env:"AVELLA_LOG_FILE"`
+	Socket  string `help:"Path to the tray UI socket (default ~/.cache/avella/avella.sock)." env:"AVELLA_SOCKET"`
 	Verbose bool   `short:"v" help:"Enable verbose logging."`
 	DryRun  bool   `help:"Log actions without executing them." name:"dry-run"`
 	Once    bool   `help:"Process existing files in watch directories once and exit."`
@@ -183,7 +184,11 @@ func main() {
 		return
 	}
 
-	u := ui.New()
+	socketPath := cli.Socket
+	if expandedSocketPath, expandErr := pathutil.ExpandHome(socketPath); expandErr == nil {
+		socketPath = expandedSocketPath
+	}
+	u := ui.New(socketPath)
 	u.SetVersion(Version)
 	u.SetRules(ruleInfoFromConfig(cfg.Rules))
 	u.SetConfigPath(cfgPath)

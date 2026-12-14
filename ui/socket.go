@@ -9,14 +9,16 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
 )
 
-const defaultSocketDir = ".cache/avella"
-const socketFileName = "avella.sock"
+// defaultSocketRelPath is the socket location relative to the home
+// directory. The daemon's --socket flag (env AVELLA_SOCKET) overrides it.
+// The Swift tray's SocketClient.defaultSocketPath honors the same variable
+// and hardcodes the same default, so keep the two in step.
+const defaultSocketRelPath = ".cache/avella/avella.sock"
 
 // ProtocolVersion is the current socket protocol version.
 // Bump this when the protocol changes in incompatible ways.
@@ -57,11 +59,22 @@ type SocketUI struct {
 	onDryToggle func(bool)
 }
 
-// NewSocket returns a socket-backed UI implementation.
-func NewSocket() *SocketUI {
+// NewSocket returns a socket-backed UI implementation listening on
+// socketPath, or on DefaultSocketPath when socketPath is empty.
+func NewSocket(socketPath string) *SocketUI {
 	return &SocketUI{
-		clients: make(map[net.Conn]struct{}),
+		clients:  make(map[net.Conn]struct{}),
+		sockPath: socketPath,
 	}
+}
+
+// DefaultSocketPath returns the socket path used when none is configured.
+func DefaultSocketPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("get home dir: %w", err)
+	}
+	return filepath.Join(home, defaultSocketRelPath), nil
 }
 
 // SetRules stores rule info for display. Call before Run.
@@ -175,15 +188,17 @@ func (u *SocketUI) Run(ctx context.Context, cancel context.CancelFunc, daemon fu
 }
 
 func (u *SocketUI) resolveSocketPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("get home dir: %w", err)
+	path := u.sockPath
+	if path == "" {
+		var err error
+		if path, err = DefaultSocketPath(); err != nil {
+			return "", err
+		}
 	}
-	dir := filepath.Join(home, defaultSocketDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", fmt.Errorf("create socket dir: %w", err)
 	}
-	return filepath.Join(dir, socketFileName), nil
+	return path, nil
 }
 
 func removeStaleSocket(ctx context.Context, path string) error {
@@ -249,11 +264,11 @@ func (u *SocketUI) handleClient(ctx context.Context, conn net.Conn) {
 			slog.Warn("invalid message from tray client", "error", err)
 			continue
 		}
-		u.handleCommand(ctx, msg.Command)
+		u.handleCommand(msg.Command)
 	}
 }
 
-func (u *SocketUI) handleCommand(ctx context.Context, cmd string) {
+func (u *SocketUI) handleCommand(cmd string) {
 	switch cmd {
 	case "toggle_dry_run":
 		u.mu.Lock()
@@ -269,24 +284,6 @@ func (u *SocketUI) handleCommand(ctx context.Context, cmd string) {
 		}
 		if cb != nil {
 			cb(enabled)
-		}
-
-	case "open_config":
-		u.mu.Lock()
-		path := u.st.ConfigPath
-		u.mu.Unlock()
-		if path != "" {
-			// Run to completion off the command loop. CommandContext spawns a
-			// goroutine that lives until the process is reaped or ctx ends, so
-			// Start without Wait would leak one per click for the daemon's
-			// whole life — and leave the child unreaped besides.
-			go func() {
-				openCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				defer cancel()
-				if err := exec.CommandContext(openCtx, "open", path).Run(); err != nil {
-					slog.Error("failed to open config file", "path", path, "error", err)
-				}
-			}()
 		}
 
 	case "quit":

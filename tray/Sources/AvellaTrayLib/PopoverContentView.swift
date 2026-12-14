@@ -161,7 +161,7 @@ public struct PopoverContentView: View {
         }
       }
       .buttonStyle(.plain)
-      .disabled(!viewModel.isConnected)
+      .disabled(viewModel.configPath.isEmpty)
 
       SettingsLink {
         HStack {

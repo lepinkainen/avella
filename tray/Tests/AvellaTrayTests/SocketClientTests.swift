@@ -8,7 +8,24 @@ final class SocketClientTests: XCTestCase {
   // MARK: Internal
 
   func testDefaultSocketPath() {
-    let path = SocketClient.defaultSocketPath()
+    // Must match the daemon's default in ui/socket.go.
+    let path = SocketClient.defaultSocketPath(environment: [:])
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    XCTAssertEqual(path, (home as NSString).appendingPathComponent(".cache/avella/avella.sock"))
+  }
+
+  func testSocketPathEnvOverride() {
+    let path = SocketClient.defaultSocketPath(environment: ["AVELLA_SOCKET": "/tmp/custom.sock"])
+    XCTAssertEqual(path, "/tmp/custom.sock")
+  }
+
+  func testSocketPathEnvOverrideExpandsTilde() {
+    let path = SocketClient.defaultSocketPath(environment: ["AVELLA_SOCKET": "~/x.sock"])
+    XCTAssertEqual(path, (NSHomeDirectory() as NSString).appendingPathComponent("x.sock"))
+  }
+
+  func testEmptySocketPathEnvFallsBackToDefault() {
+    let path = SocketClient.defaultSocketPath(environment: ["AVELLA_SOCKET": ""])
     XCTAssertTrue(path.hasSuffix(".cache/avella/avella.sock"))
   }
 

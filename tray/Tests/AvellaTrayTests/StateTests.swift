@@ -191,6 +191,29 @@ final class StateTests: XCTestCase {
     XCTAssertEqual(state.status, "watching")
   }
 
+  func testDecodeServerMessageNotification() throws {
+    let json = """
+      {"type": "notification", "data": {"rule": "videos", "message": "Sorted clip.mp4", "path": "/media/clip.mp4"}}
+      """
+    let msg = try JSONDecoder.avella().decode(ServerMessage.self, from: Data(json.utf8))
+
+    guard case .notification(let notification) = msg else {
+      return XCTFail("expected .notification")
+    }
+    XCTAssertEqual(
+      notification,
+      DaemonNotification(rule: "videos", message: "Sorted clip.mp4", path: "/media/clip.mp4"),
+    )
+  }
+
+  func testDecodeRecentFileNotifiedFlag() throws {
+    let json = """
+      {"filename": "a", "rule": "r", "action": "x", "dry_run": false, "time": "t", "notified": true}
+      """
+    let file = try JSONDecoder.avella().decode(RecentFile.self, from: Data(json.utf8))
+    XCTAssertEqual(file.notified, true)
+  }
+
   func testDecodeServerMessageUnknownType() throws {
     let json = """
       {"type": "ping"}

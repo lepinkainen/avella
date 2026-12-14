@@ -35,7 +35,7 @@ linters:
         text: "G304"
       - linters: [gosec]
         # G204: subprocess with variable arguments. The exec action runs the
-        # command the config names; notify shells out to osascript.
+        # command the config names.
         text: "G204"
       - linters: [gosec]
         # G110: decompression bomb. validate_zip must read every entry in full

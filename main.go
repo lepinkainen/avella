@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"reflect"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/fsnotify/fsnotify"
+	"github.com/lepinkainen/avella/actions"
 	"github.com/lepinkainen/avella/config"
 	"github.com/lepinkainen/avella/internal/pathutil"
 	"github.com/lepinkainen/avella/rules"
@@ -165,7 +165,13 @@ func main() {
 		}
 	}()
 
-	engine, err := rules.NewEngine(cfg.Rules, cfg.Ignored, sshPool, cli.DryRun)
+	socketPath := cli.Socket
+	if expandedSocketPath, expandErr := pathutil.ExpandHome(socketPath); expandErr == nil {
+		socketPath = expandedSocketPath
+	}
+	u := ui.New(socketPath)
+
+	engine, err := rules.NewEngine(cfg.Rules, cfg.Ignored, sshPool, uiNotifier{u}, cli.DryRun)
 	if err != nil {
 		slog.Error("failed to create rule engine", "error", err)
 		os.Exit(1)
@@ -184,11 +190,6 @@ func main() {
 		return
 	}
 
-	socketPath := cli.Socket
-	if expandedSocketPath, expandErr := pathutil.ExpandHome(socketPath); expandErr == nil {
-		socketPath = expandedSocketPath
-	}
-	u := ui.New(socketPath)
 	u.SetVersion(Version)
 	u.SetRules(ruleInfoFromConfig(cfg.Rules))
 	u.SetConfigPath(cfgPath)
@@ -330,7 +331,7 @@ func startConfigReloader(ctx context.Context, cfgPath string, watchDirs []string
 	slog.Info("watching config for changes", "path", cfgPath)
 
 	go watchConfigFile(ctx, cfgWatcher, watcherBase, func() {
-		reloadConfig(ctx, cfgPath, watchDirs, runtime, u)
+		reloadConfig(cfgPath, watchDirs, runtime, u)
 	})
 }
 
@@ -394,11 +395,11 @@ func watchConfigFile(ctx context.Context, cfgWatcher *fsnotify.Watcher, watcherB
 	}
 }
 
-func reloadConfig(ctx context.Context, cfgPath string, watchDirs []string, runtime *runtimeState, u ui.UI) {
+func reloadConfig(cfgPath string, watchDirs []string, runtime *runtimeState, u ui.UI) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		slog.Error("config reload failed", "path", cfgPath, "error", err)
-		notifyReload(ctx, fmt.Sprintf("Config reload failed: %v", err))
+		u.Notify(ui.Notification{Message: fmt.Sprintf("Config reload failed: %v", err)})
 		return
 	}
 
@@ -408,7 +409,7 @@ func reloadConfig(ctx context.Context, cfgPath string, watchDirs []string, runti
 	}
 
 	sshPool := newSSH(cfg)
-	engine, err := rules.NewEngine(cfg.Rules, cfg.Ignored, sshPool, runtime.DryRun())
+	engine, err := rules.NewEngine(cfg.Rules, cfg.Ignored, sshPool, uiNotifier{u}, runtime.DryRun())
 	if err != nil {
 		if sshPool != nil {
 			if closeErr := sshPool.Close(); closeErr != nil {
@@ -416,7 +417,7 @@ func reloadConfig(ctx context.Context, cfgPath string, watchDirs []string, runti
 			}
 		}
 		slog.Error("config reload failed", "path", cfgPath, "error", err)
-		notifyReload(ctx, fmt.Sprintf("Config reload failed: %v", err))
+		u.Notify(ui.Notification{Message: fmt.Sprintf("Config reload failed: %v", err)})
 		return
 	}
 
@@ -429,17 +430,7 @@ func reloadConfig(ctx context.Context, cfgPath string, watchDirs []string, runti
 		msg += "; restart required for watch dir changes"
 	}
 	slog.Info("config reloaded", "path", cfgPath, "rules", len(cfg.Rules), "ssh_hosts", len(cfg.SSHHosts), "watch_dirs_changed", watchChanged)
-	notifyReload(ctx, msg)
-}
-
-func notifyReload(ctx context.Context, msg string) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	script := fmt.Sprintf(`display notification %q with title "Avella"`, msg)
-	if err := exec.CommandContext(ctx, "osascript", "-e", script).Run(); err != nil {
-		slog.Warn("reload notification failed", "error", err)
-	}
+	u.Notify(ui.Notification{Message: msg})
 }
 
 func addRecentFromResult(u ui.UI, path string, result rules.ProcessResult) {
@@ -454,7 +445,15 @@ func addRecentFromResult(u ui.UI, path string, result rules.ProcessResult) {
 		DryRun:   result.DryRun,
 		Time:     time.Now().Format(time.RFC3339),
 		Path:     result.FinalPath,
+		Notified: result.Notified,
 	})
+}
+
+// uiNotifier delivers notify actions' messages to the tray through the UI.
+type uiNotifier struct{ u ui.UI }
+
+func (n uiNotifier) Notify(msg actions.Notification) {
+	n.u.Notify(ui.Notification{Rule: msg.Rule, Message: msg.Message, Path: msg.Path})
 }
 
 func ruleInfoFromConfig(cfgRules []config.Rule) []ui.RuleInfo {

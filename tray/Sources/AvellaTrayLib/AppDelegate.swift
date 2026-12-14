@@ -75,6 +75,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         case .state(let state):
           viewModel.update(state: state)
           notificationManager.handleStateUpdate(recentFiles: state.recentFiles)
+
+        case .notification(let notification):
+          notificationManager.handleNotification(notification)
         }
       }
     }

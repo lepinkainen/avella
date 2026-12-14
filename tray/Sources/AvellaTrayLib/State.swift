@@ -91,6 +91,28 @@ struct RecentFile: Codable, Equatable, Hashable, Sendable {
   /// The file's current location on local disk; nil when the daemon sent
   /// none (no local copy left, or an older daemon).
   var path: String? = nil
+  /// True when the rule sent its own notification for this file, so the
+  /// generic "file processed" banner is skipped. Optional so older
+  /// daemons, which omit it, still decode.
+  var notified: Bool? = nil
+
+  /// URL to reveal in Finder, or nil when there is no local file to show.
+  var revealURL: URL? {
+    guard let path, !path.isEmpty else { return nil }
+    return URL(fileURLWithPath: path)
+  }
+}
+
+// MARK: - DaemonNotification
+
+/// A notification the daemon asks the tray to show: a rule's `notify`
+/// action, or a daemon event such as a config reload.
+struct DaemonNotification: Codable, Equatable, Sendable {
+  /// The rule that sent it; empty for daemon events.
+  let rule: String
+  let message: String
+  /// The file's location on local disk; nil when there is none to reveal.
+  var path: String? = nil
 
   /// URL to reveal in Finder, or nil when there is no local file to show.
   var revealURL: URL? {
@@ -127,6 +149,7 @@ struct HelloData: Codable, Sendable {
 enum ServerMessage: Decodable, Sendable {
   case hello(HelloData)
   case state(AppState)
+  case notification(DaemonNotification)
   case unknown(type: String)
 
   // MARK: Lifecycle
@@ -142,6 +165,10 @@ enum ServerMessage: Decodable, Sendable {
     case "state":
       let data = try container.decode(AppState.self, forKey: .data)
       self = .state(data)
+
+    case "notification":
+      let data = try container.decode(DaemonNotification.self, forKey: .data)
+      self = .notification(data)
 
     default:
       self = .unknown(type: type)

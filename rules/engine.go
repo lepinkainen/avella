@@ -67,8 +67,15 @@ func compileMinAge(m config.MatchRule) time.Duration {
 }
 
 // NewEngine creates an Engine with pre-compiled regexes and actions for all rules.
-// The sshPool may be nil if no SSH hosts are configured.
-func NewEngine(cfgRules []config.Rule, ignored map[string]config.IgnoreRule, sshPool *ssh.Pool, dryRun bool) (*Engine, error) {
+// The sshPool may be nil if no SSH hosts are configured, and the notifier may
+// be nil to drop the messages of notify actions.
+func NewEngine(
+	cfgRules []config.Rule,
+	ignored map[string]config.IgnoreRule,
+	sshPool *ssh.Pool,
+	notifier actions.Notifier,
+	dryRun bool,
+) (*Engine, error) {
 	compiled := make([]compiledRule, len(cfgRules))
 	for i, r := range cfgRules {
 		cr := compiledRule{
@@ -85,28 +92,15 @@ func NewEngine(cfgRules []config.Rule, ignored map[string]config.IgnoreRule, ssh
 			cr.regex = re
 		}
 
-		for j, ac := range r.Actions {
-			action, err := actions.FromConfig(ac, sshPool)
-			if err != nil {
-				return nil, fmt.Errorf("rule %q action %d: %w", r.Name, j, err)
-			}
-			cr.actions = append(cr.actions, action)
+		var err error
+		if cr.actions, err = compileActions(r.Name, "action", r.Actions, sshPool, notifier); err != nil {
+			return nil, err
 		}
-
-		for j, ac := range r.OnSuccess {
-			action, err := actions.FromConfig(ac, sshPool)
-			if err != nil {
-				return nil, fmt.Errorf("rule %q on_success %d: %w", r.Name, j, err)
-			}
-			cr.onSuccess = append(cr.onSuccess, action)
+		if cr.onSuccess, err = compileActions(r.Name, "on_success", r.OnSuccess, sshPool, notifier); err != nil {
+			return nil, err
 		}
-
-		for j, ac := range r.OnFail {
-			action, err := actions.FromConfig(ac, sshPool)
-			if err != nil {
-				return nil, fmt.Errorf("rule %q on_fail %d: %w", r.Name, j, err)
-			}
-			cr.onFail = append(cr.onFail, action)
+		if cr.onFail, err = compileActions(r.Name, "on_fail", r.OnFail, sshPool, notifier); err != nil {
+			return nil, err
 		}
 
 		compiled[i] = cr
@@ -130,6 +124,27 @@ func NewEngine(cfgRules []config.Rule, ignored map[string]config.IgnoreRule, ssh
 	}
 
 	return &Engine{rules: compiled, ignores: compiledIgnores, dryRun: dryRun}, nil
+}
+
+// compileActions builds the actions of one of a rule's action lists.
+func compileActions(
+	ruleName, list string,
+	acs []config.ActionConfig,
+	sshPool *ssh.Pool,
+	notifier actions.Notifier,
+) ([]actions.Action, error) {
+	acts := make([]actions.Action, 0, len(acs))
+	for j, ac := range acs {
+		action, err := actions.FromConfig(ac, sshPool, notifier)
+		if err != nil {
+			return nil, fmt.Errorf("rule %q %s %d: %w", ruleName, list, j, err)
+		}
+		if n, ok := action.(*actions.NotifyAction); ok {
+			n.Rule = ruleName
+		}
+		acts = append(acts, action)
+	}
+	return acts, nil
 }
 
 // ShouldIgnore returns true if the file matches any configured ignore rule.
@@ -156,6 +171,9 @@ type ProcessResult struct {
 	// FinalPath is where the file is on local disk once the actions have run
 	// (the original path in dry-run), or "" if no local copy remains.
 	FinalPath string
+	// Notified is true when a notify action ran for the file, so the tray
+	// can skip its generic "file processed" notification.
+	Notified bool
 }
 
 // Process evaluates a file against all rules. First match wins.
@@ -216,7 +234,14 @@ func (e *Engine) Process(ctx context.Context, path string) (ProcessResult, error
 			return result, actionErr
 		}
 
-		runHooks(ctx, cr.name, "on_success", cr.onSuccess, path)
+		// The actions may have moved the file: point the hooks at where it
+		// is now, falling back to the original path when no copy remains.
+		hookPath := path
+		if result.FinalPath != "" {
+			hookPath = result.FinalPath
+		}
+		runHooks(ctx, cr.name, "on_success", cr.onSuccess, hookPath)
+		result.Notified = hasNotify(cr.actions) || hasNotify(cr.onSuccess)
 		return result, nil // first match wins
 	}
 
@@ -243,6 +268,15 @@ func finalPath(acts []actions.Action, path string) string {
 		}
 	}
 	return final
+}
+
+func hasNotify(acts []actions.Action) bool {
+	for _, action := range acts {
+		if _, ok := action.(*actions.NotifyAction); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func describeActions(acts []actions.Action, path string) []string {

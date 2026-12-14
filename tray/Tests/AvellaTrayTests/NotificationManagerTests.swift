@@ -105,6 +105,36 @@ final class NotificationManagerTests: XCTestCase {
     XCTAssertNil(content.userInfo[NotificationManager.filePathUserInfoKey])
   }
 
+  func testFilesToNotifySkipsFilesTheRuleAlreadyNotified() {
+    let mgr = NotificationManager()
+    let old = makeFile("a.txt", time: "T1")
+    let current = [
+      makeFile("c.txt", time: "T3", notified: true),
+      makeFile("b.txt", time: "T2"),
+      old,
+    ]
+    let files = mgr.filesToNotify(current: current, previous: [old])
+    XCTAssertEqual(files.map(\.filename), ["b.txt"])
+  }
+
+  func testDaemonNotificationContent() {
+    let notification = DaemonNotification(rule: "videos", message: "Sorted clip.mp4", path: "/media/clip.mp4")
+    let content = NotificationManager.makeContent(for: notification)
+    XCTAssertEqual(content.title, "Avella: videos")
+    XCTAssertEqual(content.body, "Sorted clip.mp4")
+    XCTAssertEqual(content.userInfo[NotificationManager.filePathUserInfoKey] as? String, "/media/clip.mp4")
+  }
+
+  func testDaemonNotificationWithoutRuleHasPlainTitle() {
+    let content = NotificationManager.makeContent(for: DaemonNotification(rule: "", message: "Config reloaded"))
+    XCTAssertEqual(content.title, "Avella")
+  }
+
+  func testDaemonNotificationWithoutPathCarriesNothingToReveal() {
+    let content = NotificationManager.makeContent(for: DaemonNotification(rule: "upload", message: "Uploaded"))
+    XCTAssertNil(content.userInfo[NotificationManager.filePathUserInfoKey])
+  }
+
   // MARK: Private
 
   private func makeFile(
@@ -114,15 +144,17 @@ final class NotificationManagerTests: XCTestCase {
     dryRun: Bool = false,
     time: String = "2026-03-27T10:00:00Z",
     path: String? = nil,
+    notified: Bool? = nil,
   ) -> RecentFile {
     let pathField = path.map { #", "path": "\#($0)""# } ?? ""
+    let notifiedField = notified.map { #", "notified": \#($0)"# } ?? ""
     let json = """
       {
           "filename": "\(name)",
           "rule": "\(rule)",
           "action": "\(action)",
           "dry_run": \(dryRun),
-          "time": "\(time)"\(pathField)
+          "time": "\(time)"\(pathField)\(notifiedField)
       }
       """
     return try! JSONDecoder.avella().decode(RecentFile.self, from: Data(json.utf8))

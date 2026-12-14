@@ -9,6 +9,7 @@ enum SocketEvent: Sendable {
   case disconnected
   case protocolMismatch(daemonVersion: Int)
   case state(AppState)
+  case notification(DaemonNotification)
 }
 
 // MARK: - LineBuffer
@@ -261,6 +262,10 @@ actor SocketClient {
     case .state(let appState):
       guard handshakeDone else { return }
       continuation.yield(.state(appState))
+
+    case .notification(let notification):
+      guard handshakeDone else { return }
+      continuation.yield(.notification(notification))
 
     case .unknown:
       break

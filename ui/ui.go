@@ -18,6 +18,17 @@ type RecentFile struct {
 	// Path is the file's current location on local disk, for revealing it
 	// in Finder. Empty when no local copy remains (e.g. uploaded and deleted).
 	Path string `json:"path,omitempty"`
+	// Notified is true when the rule sent its own notification for this
+	// file, so the tray skips its generic "file processed" banner.
+	Notified bool `json:"notified,omitempty"`
+}
+
+// Notification is a rule-driven message for the tray to show.
+type Notification struct {
+	Rule    string `json:"rule"` // empty for daemon messages such as config reloads
+	Message string `json:"message"`
+	// Path is the file's location on local disk, for revealing it in Finder.
+	Path string `json:"path,omitempty"`
 }
 
 // UI abstracts the optional system tray interface.
@@ -32,6 +43,7 @@ type UI interface {
 	SetVersion(version string)
 	IncProcessed()
 	AddRecentFile(file RecentFile)
+	Notify(n Notification)
 }
 
 // NoopUI runs the daemon directly with no UI overhead.
@@ -65,3 +77,6 @@ func (u *NoopUI) IncProcessed() {}
 
 // AddRecentFile is a no-op in headless mode.
 func (u *NoopUI) AddRecentFile(_ RecentFile) {}
+
+// Notify is a no-op in headless mode.
+func (u *NoopUI) Notify(_ Notification) {}

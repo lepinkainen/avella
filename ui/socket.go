@@ -133,6 +133,18 @@ func (u *SocketUI) AddRecentFile(file RecentFile) {
 	u.broadcastLocked()
 }
 
+// Notify sends a notification message to all connected clients. Unlike
+// state, notifications are events: a client that is not connected misses it.
+func (u *SocketUI) Notify(n Notification) {
+	line := marshalMessage("notification", n)
+	if line == nil {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.broadcastLineLocked(line)
+}
+
 // Run starts the socket server and daemon, blocking until ctx is done.
 func (u *SocketUI) Run(ctx context.Context, cancel context.CancelFunc, daemon func(context.Context)) {
 	u.cancel = cancel
@@ -301,10 +313,14 @@ func (u *SocketUI) handleCommand(cmd string) {
 // outside the lock so slow clients cannot block state mutations.
 // Must be called with u.mu held; the lock is temporarily released during I/O.
 func (u *SocketUI) broadcastLocked() {
-	line := u.marshalStateLine()
-	if line == nil {
-		return
+	if line := u.marshalStateLine(); line != nil {
+		u.broadcastLineLocked(line)
 	}
+}
+
+// broadcastLineLocked writes line to every client outside the lock and drops
+// clients whose write failed. Must be called with u.mu held.
+func (u *SocketUI) broadcastLineLocked(line []byte) {
 	clients := make([]net.Conn, 0, len(u.clients))
 	for conn := range u.clients {
 		clients = append(clients, conn)
@@ -323,15 +339,20 @@ func (u *SocketUI) broadcastLocked() {
 // marshalStateLine returns the JSON-encoded state message with a trailing
 // newline, ready to write to a client. Must be called with u.mu held.
 func (u *SocketUI) marshalStateLine() []byte {
-	data, err := json.Marshal(u.st)
+	return marshalMessage("state", u.st)
+}
+
+// marshalMessage returns a message of type msgType carrying data, encoded as
+// JSON with a trailing newline, or nil if encoding fails.
+func marshalMessage(msgType string, data any) []byte {
+	raw, err := json.Marshal(data)
 	if err != nil {
-		slog.Error("failed to marshal state", "error", err)
+		slog.Error("failed to marshal message data", "type", msgType, "error", err)
 		return nil
 	}
-	msg := socketMessage{Type: "state", Data: data}
-	line, err := json.Marshal(msg)
+	line, err := json.Marshal(socketMessage{Type: msgType, Data: raw})
 	if err != nil {
-		slog.Error("failed to marshal message", "error", err)
+		slog.Error("failed to marshal message", "type", msgType, "error", err)
 		return nil
 	}
 	return append(line, '\n')

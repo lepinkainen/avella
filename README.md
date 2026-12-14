@@ -54,11 +54,11 @@ rules:
 | `exec` | Run a command with the file path as an argument |
 | `scp` | Upload via SFTP to a configured SSH host |
 | `validate_zip` | Check ZIP integrity (`"true"` for structure, `"full"` for CRC-32 verification) |
-| `notify` | macOS notification via `osascript` |
+| `notify` | Native macOS notification, shown by the menu bar app |
 
 ## Menu bar app
 
-`tray/` is a SwiftUI menu bar companion app (AvellaTray.app) that talks to the daemon over a unix socket. It shows live status — connection state, processed count, recent files, active rules — with toggles for dry-run and notifications, and posts a native notification when a file is processed (tapping it reveals the file in Finder). A Settings window has a Launch at Login toggle backed by `SMAppService`.
+`tray/` is a SwiftUI menu bar companion app (AvellaTray.app) that talks to the daemon over a unix socket. It shows live status — connection state, processed count, recent files, active rules — with toggles for dry-run and notifications, and posts a native notification when a file is processed (tapping it reveals the file in Finder). The app owns all notifications: a rule's `notify` action replaces the generic banner for that file with its own message, and nothing is shown while the app isn't running. A Settings window has a Launch at Login toggle backed by `SMAppService`.
 
 ## Building
 

@@ -20,8 +20,9 @@ type Describer interface {
 }
 
 // FromConfig creates an Action from an ActionConfig.
-// The sshPool may be nil if no SSH hosts are configured.
-func FromConfig(ac config.ActionConfig, sshPool *ssh.Pool) (Action, error) {
+// The sshPool may be nil if no SSH hosts are configured, and the notifier
+// may be nil to drop notify actions' messages.
+func FromConfig(ac config.ActionConfig, sshPool *ssh.Pool, notifier Notifier) (Action, error) {
 	switch {
 	case ac.Move != nil:
 		return &MoveAction{Dest: ac.Move.Dest}, nil
@@ -35,7 +36,7 @@ func FromConfig(ac config.ActionConfig, sshPool *ssh.Pool) (Action, error) {
 	case ac.ValidateZip != nil:
 		return &ValidateZipAction{Full: ac.ValidateZip.Mode == "full"}, nil
 	case ac.Notify != nil:
-		return &NotifyAction{Message: ac.Notify.Message}, nil
+		return &NotifyAction{Message: ac.Notify.Message, Notifier: notifier}, nil
 	default:
 		return nil, fmt.Errorf("no action type specified")
 	}

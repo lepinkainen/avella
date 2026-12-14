@@ -37,7 +37,7 @@ func TestEngineFirstMatchWins(t *testing.T) {
 		},
 	}
 
-	engine, err := NewEngine(rules, nil, nil, false)
+	engine, err := NewEngine(rules, nil, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestEngineNoMatch(t *testing.T) {
 		},
 	}
 
-	engine, err := NewEngine(rules, nil, nil, false)
+	engine, err := NewEngine(rules, nil, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestEngineCorrectRuleSelected(t *testing.T) {
 		},
 	}
 
-	engine, err := NewEngine(rules, nil, nil, false)
+	engine, err := NewEngine(rules, nil, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestEngineDryRun(t *testing.T) {
 		},
 	}
 
-	engine, err := NewEngine(rules, nil, nil, true)
+	engine, err := NewEngine(rules, nil, nil, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestEngineBadRegex(t *testing.T) {
 		},
 	}
 
-	_, err := NewEngine(rules, nil, nil, false)
+	_, err := NewEngine(rules, nil, nil, nil, false)
 	if err == nil {
 		t.Fatal("expected error for bad regex")
 	}
@@ -212,7 +212,7 @@ func TestProcessFinalPathAfterMove(t *testing.T) {
 		Name:    "torrents",
 		Match:   config.MatchRule{FilenameRegex: `.*\.torrent$`},
 		Actions: []config.ActionConfig{{Move: &config.MoveConfig{Dest: destDir}}},
-	}}, nil, nil, false)
+	}}, nil, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestProcessFinalPathWithoutMove(t *testing.T) {
 	engine, err := NewEngine([]config.Rule{{
 		Name:    "touch",
 		Actions: []config.ActionConfig{{Exec: &config.ExecConfig{Command: "true"}}},
-	}}, nil, nil, false)
+	}}, nil, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,5 +283,75 @@ func TestFinalPath(t *testing.T) {
 				t.Errorf("finalPath() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+type captureNotifier struct{ got []actions.Notification }
+
+func (c *captureNotifier) Notify(n actions.Notification) { c.got = append(c.got, n) }
+
+func notifyAfterMoveRule(destDir string) []config.Rule {
+	return []config.Rule{{
+		Name:      "torrents",
+		Match:     config.MatchRule{FilenameRegex: `.*\.torrent$`},
+		Actions:   []config.ActionConfig{{Move: &config.MoveConfig{Dest: destDir}}},
+		OnSuccess: []config.ActionConfig{{Notify: &config.NotifyConfig{Message: "Sorted {{.Filename}}"}}},
+	}}
+}
+
+// An on_success notify must see the file where the move put it: templates
+// stat the file, and the original path no longer exists.
+func TestProcessOnSuccessNotifyAfterMove(t *testing.T) {
+	dir := t.TempDir()
+	destDir := filepath.Join(dir, "dest")
+	path := filepath.Join(dir, "test.torrent")
+	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := &captureNotifier{}
+	engine, err := NewEngine(notifyAfterMoveRule(destDir), nil, nil, n, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := engine.Process(t.Context(), path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !result.Notified {
+		t.Error("Notified = false, want true after a notify hook ran")
+	}
+	if len(n.got) != 1 {
+		t.Fatalf("got %d notifications, want 1", len(n.got))
+	}
+	want := actions.Notification{
+		Rule:    "torrents",
+		Message: "Sorted test.torrent",
+		Path:    filepath.Join(destDir, "test.torrent"),
+	}
+	if n.got[0] != want {
+		t.Errorf("notification = %+v, want %+v", n.got[0], want)
+	}
+}
+
+func TestProcessDryRunSendsNoNotification(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.torrent")
+	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := &captureNotifier{}
+	engine, err := NewEngine(notifyAfterMoveRule(filepath.Join(dir, "dest")), nil, nil, n, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := engine.Process(t.Context(), path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Notified || len(n.got) != 0 {
+		t.Errorf("Notified = %v with %d notifications, want none in dry-run", result.Notified, len(n.got))
 	}
 }

@@ -3,7 +3,8 @@ import Foundation
 import Observation
 import UserNotifications
 
-/// Posts native macOS notifications when new files are processed.
+/// Posts native macOS notifications: a generic banner for each newly
+/// processed file, and the messages of the daemon's rule `notify` actions.
 ///
 /// `@Observable` so SwiftUI views can read `isEnabled` (directly or through
 /// `TrayViewModel`) without a manually synced mirror property.
@@ -54,6 +55,20 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     return content
   }
 
+  /// Builds the banner for a message the daemon sent: a rule's `notify`
+  /// action or a daemon event such as a config reload.
+  static func makeContent(for notification: DaemonNotification) -> UNMutableNotificationContent {
+    let content = UNMutableNotificationContent()
+    // Daemon messages such as config reloads carry no rule.
+    content.title = notification.rule.isEmpty ? "Avella" : "Avella: \(notification.rule)"
+    content.body = notification.message
+    content.sound = .default
+    if let url = notification.revealURL {
+      content.userInfo = [Self.filePathUserInfoKey: url.path]
+    }
+    return content
+  }
+
   /// Must be called after NSApplication is running and bundle is available.
   func setup() {
     guard !setupDone else { return }
@@ -86,12 +101,17 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
       return
     }
 
-    let newCount = countNewFiles(current: recentFiles, previous: lastSeenFiles)
-    for file in recentFiles.prefix(newCount) {
-      postNotification(for: file)
+    for file in filesToNotify(current: recentFiles, previous: lastSeenFiles) {
+      post(Self.makeContent(for: file))
     }
 
     lastSeenFiles = recentFiles
+  }
+
+  /// Shows a message the daemon sent as it happened.
+  func handleNotification(_ notification: DaemonNotification) {
+    guard notificationsEnabled, setupDone else { return }
+    post(Self.makeContent(for: notification))
   }
 
   /// Show notifications even when the app is in the foreground.
@@ -119,6 +139,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
+  /// The new files that get the generic banner: a file whose rule sent
+  /// its own notification already got one.
+  func filesToNotify(current: [RecentFile], previous: [RecentFile]) -> [RecentFile] {
+    let newCount = countNewFiles(current: current, previous: previous)
+    return current.prefix(newCount).filter { $0.notified != true }
+  }
+
   func countNewFiles(current: [RecentFile], previous: [RecentFile]) -> Int {
     guard let firstOld = previous.first else { return current.count }
     // Match on filename+time+rule only: the daemon legitimately re-emits
@@ -132,9 +159,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
   // MARK: Private
 
-  private func postNotification(for file: RecentFile) {
-    let content = Self.makeContent(for: file)
-
+  private func post(_ content: UNMutableNotificationContent) {
     let request = UNNotificationRequest(
       identifier: UUID().uuidString,
       content: content,

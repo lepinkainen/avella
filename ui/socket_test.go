@@ -457,3 +457,24 @@ func TestResolveSocketPathOverride(t *testing.T) {
 		t.Errorf("socket dir not created: %v", statErr)
 	}
 }
+
+func TestNotifyBroadcastsNotificationMessage(t *testing.T) {
+	u, sockPath, _ := startTestServer(t)
+	conn := connectAndConsumeHello(t, sockPath)
+	_ = readState(t, conn)
+
+	u.Notify(Notification{Rule: "videos", Message: "Sorted clip.mp4", Path: "/media/clip.mp4"})
+
+	msg := readMessage(t, conn)
+	if msg.Type != "notification" {
+		t.Fatalf("type = %q, want notification", msg.Type)
+	}
+	var got Notification
+	if err := json.Unmarshal(msg.Data, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := Notification{Rule: "videos", Message: "Sorted clip.mp4", Path: "/media/clip.mp4"}
+	if got != want {
+		t.Errorf("notification = %+v, want %+v", got, want)
+	}
+}

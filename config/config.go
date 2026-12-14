@@ -86,7 +86,7 @@ type ValidateZipConfig struct {
 	Mode string `mapstructure:"mode"` // "true" for structure check, "full" for CRC-32
 }
 
-// NotifyConfig defines a macOS notification action.
+// NotifyConfig defines a notification action, shown by the tray.
 type NotifyConfig struct {
 	Message string `mapstructure:"message"` // supports template vars (e.g. {{.Filename}})
 }

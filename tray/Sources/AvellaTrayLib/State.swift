@@ -88,6 +88,15 @@ struct RecentFile: Codable, Equatable, Hashable, Sendable {
   let action: String
   let dryRun: Bool
   let time: String
+  /// The file's current location on local disk; nil when the daemon sent
+  /// none (no local copy left, or an older daemon).
+  var path: String? = nil
+
+  /// URL to reveal in Finder, or nil when there is no local file to show.
+  var revealURL: URL? {
+    guard let path, !path.isEmpty else { return nil }
+    return URL(fileURLWithPath: path)
+  }
 }
 
 // MARK: - RuleInfo

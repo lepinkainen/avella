@@ -194,7 +194,23 @@ public struct PopoverContentView: View {
     .padding(12)
   }
 
+  /// Rows with a local file are clickable and reveal it in Finder.
+  @ViewBuilder
   private func recentFileRow(_ file: RecentFile) -> some View {
+    if let url = file.revealURL {
+      Button(action: { viewModel.perform(.revealInFinder(url)) }) {
+        recentFileLabel(file)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .help("Show in Finder")
+    } else {
+      recentFileLabel(file)
+    }
+  }
+
+  private func recentFileLabel(_ file: RecentFile) -> some View {
     VStack(alignment: .leading, spacing: 2) {
       HStack(spacing: 4) {
         if file.dryRun {

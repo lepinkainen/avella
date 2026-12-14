@@ -153,6 +153,9 @@ type ProcessResult struct {
 	RuleName string   // name of the matched rule
 	Actions  []string // human-readable description of each action
 	DryRun   bool     // true if dry-run mode was active
+	// FinalPath is where the file is on local disk once the actions have run
+	// (the original path in dry-run), or "" if no local copy remains.
+	FinalPath string
 }
 
 // Process evaluates a file against all rules. First match wins.
@@ -181,17 +184,18 @@ func (e *Engine) Process(ctx context.Context, path string) (ProcessResult, error
 			continue // no actions — pass-through rule (e.g. validation-only)
 		}
 
-		// Collect descriptions before executing (file may be moved/gone after).
-		descs := describeActions(cr.actions, path)
-
+		// Resolve descriptions and destination before executing: templates
+		// read the file's metadata, and the file may be moved or gone after.
 		result := ProcessResult{
-			Matched:  true,
-			RuleName: cr.name,
-			Actions:  descs,
-			DryRun:   dryRun,
+			Matched:   true,
+			RuleName:  cr.name,
+			Actions:   describeActions(cr.actions, path),
+			DryRun:    dryRun,
+			FinalPath: finalPath(cr.actions, path),
 		}
 
 		if dryRun {
+			result.FinalPath = path // nothing moves in dry-run
 			logDryRun(cr.name, "action", cr.actions, path)
 			logDryRun(cr.name, "on_success", cr.onSuccess, path)
 			logDryRun(cr.name, "on_fail", cr.onFail, path)
@@ -218,6 +222,27 @@ func (e *Engine) Process(ctx context.Context, path string) (ProcessResult, error
 
 	slog.Debug("no rule matched", "path", path)
 	return ProcessResult{}, nil
+}
+
+// finalPath returns where the file at path ends up on local disk after acts
+// run, or "" if it no longer exists locally.
+func finalPath(acts []actions.Action, path string) string {
+	final := path
+	for _, action := range acts {
+		switch act := action.(type) {
+		case *actions.MoveAction:
+			dest, err := act.DestPath(path)
+			if err != nil {
+				return ""
+			}
+			final = dest
+		case *actions.SCPAction:
+			if act.DeleteSource {
+				return ""
+			}
+		}
+	}
+	return final
 }
 
 func describeActions(acts []actions.Action, path string) []string {

@@ -28,20 +28,27 @@ func (a *MoveAction) Describe(path string) string {
 	return fmt.Sprintf("move → %s", dest)
 }
 
+// DestPath returns the full path the file at path is moved to.
+func (a *MoveAction) DestPath(path string) (string, error) {
+	destDir, err := template.ResolveDest(a.Dest, path)
+	if err != nil {
+		return "", fmt.Errorf("resolve dest for %s: %w", path, err)
+	}
+	return filepath.Join(destDir, filepath.Base(path)), nil
+}
+
 // Execute moves the file at path to the destination directory.
 // The Dest field may contain Go template placeholders (e.g. {{.Year}}, {{.Type}})
 // that are resolved using the file's metadata before the move.
 func (a *MoveAction) Execute(_ context.Context, path string) error {
-	destDir, err := template.ResolveDest(a.Dest, path)
+	dest, err := a.DestPath(path)
 	if err != nil {
-		return fmt.Errorf("resolve dest for %s: %w", path, err)
+		return err
 	}
 
-	if mkdirErr := os.MkdirAll(destDir, 0o750); mkdirErr != nil {
-		return fmt.Errorf("create dest dir %s: %w", destDir, mkdirErr)
+	if mkdirErr := os.MkdirAll(filepath.Dir(dest), 0o750); mkdirErr != nil {
+		return fmt.Errorf("create dest dir %s: %w", filepath.Dir(dest), mkdirErr)
 	}
-
-	dest := filepath.Join(destDir, filepath.Base(path))
 
 	err = os.Rename(path, dest)
 	if err == nil {

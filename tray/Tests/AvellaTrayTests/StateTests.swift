@@ -20,9 +20,10 @@ final class StateTests: XCTestCase {
               {
                   "filename": "video.mp4",
                   "rule": "videos",
-                  "action": "/media/videos/video.mp4",
+                  "action": "move \u{2192} /media/videos",
                   "dry_run": false,
-                  "time": "2026-03-27T10:00:00Z"
+                  "time": "2026-03-27T10:00:00Z",
+                  "path": "/media/videos/video.mp4"
               }
           ]
       }
@@ -41,6 +42,7 @@ final class StateTests: XCTestCase {
     XCTAssertEqual(state.version, "1.2.3")
     XCTAssertEqual(state.recentFiles.count, 1)
     XCTAssertEqual(state.recentFiles[0].filename, "video.mp4")
+    XCTAssertEqual(state.recentFiles[0].path, "/media/videos/video.mp4")
   }
 
   func testDecodeStateMissingRecentFiles() throws {
@@ -102,18 +104,44 @@ final class StateTests: XCTestCase {
       {
           "filename": "report.pdf",
           "rule": "documents",
-          "action": "/archive/report.pdf",
+          "action": "move \u{2192} /archive",
           "dry_run": true,
-          "time": "2026-03-27T12:30:00Z"
+          "time": "2026-03-27T12:30:00Z",
+          "path": "/archive/report.pdf"
       }
       """
     let file = try JSONDecoder.avella().decode(RecentFile.self, from: Data(json.utf8))
 
     XCTAssertEqual(file.filename, "report.pdf")
     XCTAssertEqual(file.rule, "documents")
-    XCTAssertEqual(file.action, "/archive/report.pdf")
+    XCTAssertEqual(file.action, "move \u{2192} /archive")
     XCTAssertTrue(file.dryRun)
     XCTAssertEqual(file.time, "2026-03-27T12:30:00Z")
+    XCTAssertEqual(file.path, "/archive/report.pdf")
+  }
+
+  func testDecodeRecentFileWithoutPath() throws {
+    // Older daemons, and files with no local copy left, send no path.
+    let file = try JSONDecoder.avella().decode(RecentFile.self, from: Data("""
+      {"filename": "a.txt", "rule": "r", "action": "scp \u{2192} host:/r", "dry_run": false, "time": "T1"}
+      """.utf8))
+    XCTAssertNil(file.path)
+    XCTAssertNil(file.revealURL)
+  }
+
+  func testRevealURLPointsAtTheFileNotTheActionLabel() throws {
+    let file = try JSONDecoder.avella().decode(RecentFile.self, from: Data("""
+      {"filename": "clip.mp4", "rule": "videos", "action": "move \u{2192} /media/videos",
+       "dry_run": false, "time": "T1", "path": "/media/videos/clip.mp4"}
+      """.utf8))
+    XCTAssertEqual(file.revealURL, URL(fileURLWithPath: "/media/videos/clip.mp4"))
+  }
+
+  func testRevealURLNilForEmptyPath() throws {
+    let file = try JSONDecoder.avella().decode(RecentFile.self, from: Data("""
+      {"filename": "a.txt", "rule": "r", "action": "x", "dry_run": false, "time": "T1", "path": ""}
+      """.utf8))
+    XCTAssertNil(file.revealURL)
   }
 
   func testRecentFileNoLongerIdentifiable() throws {

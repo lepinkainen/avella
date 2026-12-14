@@ -35,6 +35,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !path.isEmpty else { return }
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
 
+      case .revealInFinder(let url):
+        // Opens the containing folder with the file selected.
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+
       case .quit:
         let client = socketClient!
         Task {

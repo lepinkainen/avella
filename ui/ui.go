@@ -15,6 +15,9 @@ type RecentFile struct {
 	Action   string `json:"action"`   // human-readable action description
 	DryRun   bool   `json:"dry_run"`  // was this a dry-run match
 	Time     string `json:"time"`     // RFC 3339 timestamp
+	// Path is the file's current location on local disk, for revealing it
+	// in Finder. Empty when no local copy remains (e.g. uploaded and deleted).
+	Path string `json:"path,omitempty"`
 }
 
 // UI abstracts the optional system tray interface.

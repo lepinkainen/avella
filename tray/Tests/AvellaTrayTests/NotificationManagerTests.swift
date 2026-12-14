@@ -89,22 +89,40 @@ final class NotificationManagerTests: XCTestCase {
     XCTAssertEqual(mgr.lastSeenFiles[0].filename, "b.txt")
   }
 
+  func testNotificationCarriesFilePathNotActionLabel() {
+    let file = makeFile("clip.mp4", action: "move \u{2192} /media/videos", path: "/media/videos/clip.mp4")
+    let content = NotificationManager.makeContent(for: file)
+    XCTAssertEqual(
+      content.userInfo[NotificationManager.filePathUserInfoKey] as? String,
+      "/media/videos/clip.mp4",
+    )
+    XCTAssertEqual(content.body, "clip.mp4 \u{2192} move \u{2192} /media/videos")
+  }
+
+  func testNotificationWithoutPathCarriesNothingToReveal() {
+    let file = makeFile("clip.mp4", action: "scp \u{2192} host:/r")
+    let content = NotificationManager.makeContent(for: file)
+    XCTAssertNil(content.userInfo[NotificationManager.filePathUserInfoKey])
+  }
+
   // MARK: Private
 
   private func makeFile(
     _ name: String,
     rule: String = "test",
-    action: String = "/dest",
+    action: String = "move \u{2192} /dest",
     dryRun: Bool = false,
     time: String = "2026-03-27T10:00:00Z",
+    path: String? = nil,
   ) -> RecentFile {
+    let pathField = path.map { #", "path": "\#($0)""# } ?? ""
     let json = """
       {
           "filename": "\(name)",
           "rule": "\(rule)",
           "action": "\(action)",
           "dry_run": \(dryRun),
-          "time": "\(time)"
+          "time": "\(time)"\(pathField)
       }
       """
     return try! JSONDecoder.avella().decode(RecentFile.self, from: Data(json.utf8))

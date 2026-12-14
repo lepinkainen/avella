@@ -57,8 +57,8 @@ final class TrayViewModelTests: XCTestCase {
   func testRecentFilesPopulated() {
     let vm = TrayViewModel()
     let state = makeState(recentFiles: [
-      ["filename": "clip.mp4", "rule": "videos", "action": "/media/clip.mp4", "dry_run": false, "time": "T1"],
-      ["filename": "song.mp3", "rule": "music", "action": "/media/song.mp3", "dry_run": true, "time": "T2"],
+      ["filename": "clip.mp4", "rule": "videos", "action": "move \u{2192} /media", "dry_run": false, "time": "T1"],
+      ["filename": "song.mp3", "rule": "music", "action": "move \u{2192} /media", "dry_run": true, "time": "T2"],
     ])
     vm.update(state: state)
 
@@ -117,13 +117,16 @@ final class TrayViewModelTests: XCTestCase {
     vm.perform(.toggleDryRun)
     vm.perform(.toggleNotifications)
     vm.perform(.openConfig)
+    vm.perform(.revealInFinder(URL(fileURLWithPath: "/media/clip.mp4")))
     vm.perform(.quit)
 
-    XCTAssertEqual(firedActions.count, 4)
+    XCTAssertEqual(firedActions.count, 5)
     guard case .toggleDryRun = firedActions[0] else { return XCTFail("expected toggleDryRun") }
     guard case .toggleNotifications = firedActions[1] else { return XCTFail("expected toggleNotifications") }
     guard case .openConfig = firedActions[2] else { return XCTFail("expected openConfig") }
-    guard case .quit = firedActions[3] else { return XCTFail("expected quit") }
+    guard case .revealInFinder(let url) = firedActions[3] else { return XCTFail("expected revealInFinder") }
+    XCTAssertEqual(url.path, "/media/clip.mp4")
+    guard case .quit = firedActions[4] else { return XCTFail("expected quit") }
   }
 
   func testNotificationsEnabledReflectsManagerWithoutManualSync() {

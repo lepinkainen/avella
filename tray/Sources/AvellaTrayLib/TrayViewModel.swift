@@ -8,6 +8,7 @@ enum TrayAction {
   case toggleDryRun
   case toggleNotifications
   case openConfig
+  case revealInFinder(URL)
   case quit
 }
 

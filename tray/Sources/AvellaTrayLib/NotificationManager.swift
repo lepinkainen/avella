@@ -40,6 +40,20 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     notificationsEnabled
   }
 
+  /// Builds the banner for a processed file.
+  static func makeContent(for file: RecentFile) -> UNMutableNotificationContent {
+    let content = UNMutableNotificationContent()
+    content.title = file.dryRun ? "[dry-run] Avella: \(file.rule)" : "Avella: \(file.rule)"
+    content.body = "\(file.filename) \u{2192} \(file.action)"
+    content.sound = .default
+    // Carry the file's location so a tap can reveal it in Finder. `action`
+    // is only a display label ("move → /dir"), never a usable path.
+    if let url = file.revealURL {
+      content.userInfo = [Self.filePathUserInfoKey: url.path]
+    }
+    return content
+  }
+
   /// Must be called after NSApplication is running and bundle is available.
   func setup() {
     guard !setupDone else { return }
@@ -119,12 +133,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
   // MARK: Private
 
   private func postNotification(for file: RecentFile) {
-    let content = UNMutableNotificationContent()
-    content.title = file.dryRun ? "[dry-run] Avella: \(file.rule)" : "Avella: \(file.rule)"
-    content.body = "\(file.filename) \u{2192} \(file.action)"
-    content.sound = .default
-    // Carry the destination path so a tap can reveal it in Finder.
-    content.userInfo = [Self.filePathUserInfoKey: file.action]
+    let content = Self.makeContent(for: file)
 
     let request = UNNotificationRequest(
       identifier: UUID().uuidString,

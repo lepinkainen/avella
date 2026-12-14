@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/lepinkainen/avella/actions"
 	"github.com/lepinkainen/avella/config"
 )
 
@@ -177,6 +178,9 @@ func TestEngineDryRun(t *testing.T) {
 	if len(result.Actions) != 1 {
 		t.Fatalf("Actions len = %d, want 1", len(result.Actions))
 	}
+	if result.FinalPath != path {
+		t.Errorf("FinalPath = %q, want original path %q (dry-run moves nothing)", result.FinalPath, path)
+	}
 }
 
 func TestEngineBadRegex(t *testing.T) {
@@ -193,5 +197,91 @@ func TestEngineBadRegex(t *testing.T) {
 	_, err := NewEngine(rules, nil, nil, false)
 	if err == nil {
 		t.Fatal("expected error for bad regex")
+	}
+}
+
+func TestProcessFinalPathAfterMove(t *testing.T) {
+	dir := t.TempDir()
+	destDir := filepath.Join(dir, "dest")
+	path := filepath.Join(dir, "test.torrent")
+	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	engine, err := NewEngine([]config.Rule{{
+		Name:    "torrents",
+		Match:   config.MatchRule{FilenameRegex: `.*\.torrent$`},
+		Actions: []config.ActionConfig{{Move: &config.MoveConfig{Dest: destDir}}},
+	}}, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := engine.Process(context.Background(), path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := filepath.Join(destDir, "test.torrent")
+	if result.FinalPath != want {
+		t.Errorf("FinalPath = %q, want %q", result.FinalPath, want)
+	}
+	if _, statErr := os.Stat(result.FinalPath); statErr != nil {
+		t.Errorf("FinalPath does not point at the moved file: %v", statErr)
+	}
+}
+
+func TestProcessFinalPathWithoutMove(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.txt")
+	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	engine, err := NewEngine([]config.Rule{{
+		Name:    "touch",
+		Actions: []config.ActionConfig{{Exec: &config.ExecConfig{Command: "true"}}},
+	}}, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := engine.Process(context.Background(), path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.FinalPath != path {
+		t.Errorf("FinalPath = %q, want unchanged %q", result.FinalPath, path)
+	}
+}
+
+func TestFinalPath(t *testing.T) {
+	// A real file: template placeholders resolve from its metadata.
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		acts []actions.Action
+		want string
+	}{
+		{"no actions keep the file in place", nil, path},
+		{"exec keeps the file in place", []actions.Action{&actions.ExecAction{Command: "true"}}, path},
+		{"move relocates the file", []actions.Action{&actions.MoveAction{Dest: "/media/videos"}}, "/media/videos/clip.mp4"},
+		{"move resolves templates", []actions.Action{&actions.MoveAction{Dest: "/media/{{.Type}}"}}, "/media/Video/clip.mp4"},
+		{"scp keeps the source by default", []actions.Action{&actions.SCPAction{Host: "h", Dest: "/r"}}, path},
+		{"scp with delete_source leaves no local copy", []actions.Action{&actions.SCPAction{Host: "h", Dest: "/r", DeleteSource: true}}, ""},
+		{"move then scp with delete_source leaves no local copy", []actions.Action{
+			&actions.MoveAction{Dest: "/media"},
+			&actions.SCPAction{Host: "h", Dest: "/r", DeleteSource: true},
+		}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := finalPath(tt.acts, path); got != tt.want {
+				t.Errorf("finalPath() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

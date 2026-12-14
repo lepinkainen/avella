@@ -453,6 +453,7 @@ func addRecentFromResult(u ui.UI, path string, result rules.ProcessResult) {
 		Action:   action,
 		DryRun:   result.DryRun,
 		Time:     time.Now().Format(time.RFC3339),
+		Path:     result.FinalPath,
 	})
 }
 

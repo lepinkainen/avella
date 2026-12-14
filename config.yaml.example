@@ -24,7 +24,7 @@ ssh_hosts:
 ignored:
   keka_temp:
     match:
-      filename_regex: "\.kextraction$"  # Keka extraction temp files
+      filename_regex: "\\.kextraction$"  # Keka extraction temp files
   partial_downloads:
     match:
       filename_glob: "*.part"           # Firefox/wget partial downloads
